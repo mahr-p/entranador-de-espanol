@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Språk-träner</title>
+  <link rel="stylesheet" href="style.css?v=2" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-badge" id="brand-badge">ES</span>
+        <div>
+          <h1 id="app-title">Laddar...</h1>
+          <p class="subtitle" id="app-subtitle"></p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-sync" class="icon-btn" type="button" title="Export / import av framsteg">⇄ Data</button>
+        <button id="btn-fullscreen" class="icon-btn" type="button" title="Helskärmsläge" aria-label="Helskärmsläge">⛶</button>
+      </div>
+    </header>
+
+    <section class="stats-strip" aria-label="Dagens statistik">
+      <div class="stat-pill"><span id="stat-due-label"></span>: <strong id="stat-due">0</strong></div>
+      <div class="stat-pill" id="stat-today-pill"><span id="stat-today-label"></span>: <strong id="stat-today">0/15</strong></div>
+      <div class="stat-pill"><span id="stat-streak-label"></span>: <strong id="stat-streak">0</strong></div>
+    </section>
+
+    <section class="controls-bar">
+      <div class="mode-tabs" role="tablist" aria-label="Övningsläge">
+        <button id="tab-flashcard" class="tab-btn active" data-mode="flashcard" role="tab" aria-selected="true" type="button"></button>
+        <button id="tab-type" class="tab-btn" data-mode="type" role="tab" aria-selected="false" type="button"></button>
+        <button id="tab-drill" class="tab-btn" data-mode="drill" role="tab" aria-selected="false" type="button"></button>
+      </div>
+
+      <div class="filters">
+        <select id="filter-category" aria-label="Välj kategori"></select>
+        <select id="filter-level" aria-label="Välj nivå"></select>
+      </div>
+    </section>
+
+    <main id="card-stage" class="stage-card">
+      <div class="card-meta">
+        <div>
+          <span id="card-cat-pill" class="pill"></span>
+          <span id="card-level-tag" class="tag"></span>
+          <span id="card-srs-tag" class="tag muted"></span>
+        </div>
+        <button id="btn-speak" class="speak-btn" type="button" disabled aria-label="Lyssna på uttal"></button>
+      </div>
+
+      <!-- Prompt -->
+      <div id="prompt-area" class="prompt-area">
+        <p id="card-subprompt" class="subprompt hidden"></p>
+        <h2 id="card-front" class="card-front"></h2>
+      </div>
+
+      <!-- Progressive scaffolding buttons -->
+      <div class="scaffolding-bar">
+        <button id="btn-hint" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-hint"></button>
+        <button id="btn-example" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-example"></button>
+        <button id="btn-rule" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-rule"></button>
+      </div>
+
+      <div id="panel-hint" class="info-panel hidden"></div>
+      <div id="panel-example" class="info-panel hidden">
+        <span id="panel-example-text"></span>
+        <button id="btn-speak-example" class="mini-speak-btn hidden" type="button"></button>
+      </div>
+      <div id="panel-rule" class="info-panel hidden"></div>
+
+      <!-- Input area (for type & drill modes) -->
+      <div id="type-area" class="type-area hidden">
+        <div class="input-row">
+          <input id="answer-input" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
+          <button id="btn-check" class="btn btn-primary" type="button"></button>
+        </div>
+        <p id="accent-hint" class="accent-hint"></p>
+        <div id="accent-bar" class="accent-bar"></div>
+      </div>
+
+      <!-- Flip button (for flashcard mode) -->
+      <div id="flip-area" class="flip-area">
+        <button id="btn-show-answer" class="btn btn-primary btn-wide" type="button"></button>
+      </div>
+
+      <!-- Answer / feedback area -->
+      <div id="answer-area" class="answer-area hidden">
+        <div id="feedback-banner" class="feedback-banner hidden" role="status" aria-live="polite"></div>
+        <div class="answer-display">
+          <div class="answer-word" id="card-answer"></div>
+          <div class="answer-stress" id="card-stress"></div>
+        </div>
+        <div id="override-row" class="override-row hidden">
+          <button id="btn-accept-anyway" class="btn btn-secondary btn-sm" type="button"></button>
+        </div>
+
+        <p id="rate-prompt" class="rate-prompt"></p>
+        <div class="srs-buttons">
+          <button class="srs-btn srs-again" data-quality="1" type="button"><span class="srs-lbl" id="lbl-again-title"></span><span class="srs-sub" id="lbl-again-sub"></span></button>
+          <button class="srs-btn srs-hard" data-quality="2" type="button"><span class="srs-lbl" id="lbl-hard-title"></span><span class="srs-sub" id="lbl-hard"></span></button>
+          <button class="srs-btn srs-good" data-quality="3" type="button"><span class="srs-lbl" id="lbl-good-title"></span><span class="srs-sub" id="lbl-good"></span></button>
+          <button class="srs-btn srs-easy" data-quality="4" type="button"><span class="srs-lbl" id="lbl-easy-title"></span><span class="srs-sub" id="lbl-easy"></span></button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Export / Import modal -->
+    <div id="sync-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sync-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3 id="sync-title">Spara / flytta framsteg</h3>
+          <button id="btn-close-sync" class="icon-btn" type="button" aria-label="Stäng">✕</button>
+        </div>
+        <p class="modal-desc">Kopiera koden för att ta med din streak och SRS-statistik till en annan enhet, eller klistra in en tidigare kod.</p>
+        <textarea id="sync-code" rows="5" placeholder="Export/import-kod..." aria-label="Export/import-kod"></textarea>
+        <div class="modal-actions">
+          <button id="btn-export" class="btn btn-secondary btn-sm" type="button">Skapa &amp; kopiera kod</button>
+          <button id="btn-import" class="btn btn-primary btn-sm" type="button">Importera kod</button>
+          <button id="btn-reset-data" class="btn btn-ghost btn-sm" type="button">Nollställ</button>
+        </div>
+        <p id="sync-feedback" class="sync-feedback" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <footer class="site-footer">
+      <p id="footer-note"></p>
+    </footer>
+  </div>
+
+  <script src="config.js?v=2"></script>
+  <script src="cards.js?v=2"></script>
+  <script src="engine.js?v=2"></script>
+</body>
+</html>
