@@ -1,22 +1,19 @@
-# entrenador-de-espanol (es-ES) – v2
+# entrenador-de-espanol (es-ES) – v3
 
-En återanvändbar språkspelsmotor byggd för GitHub Pages (HTML/CSS/JS utan externa beroenden), förinställd för **europeisk spanska (`es-ES`)**.
+Förenklad och mobiloptimerad version av **Entrenador de español** för GitHub Pages (HTML/CSS/JS utan externa beroenden), för europeisk spanska (`es-ES`).
 
-## Ändringar i v2 efter kodgranskning
-- **`engine.js`**
-  - Rättat regexen för accentnormalisering från råa kombinerande tecken till `/[\u0300-\u036f]/g`.
-  - Rättat markörbugg i `insertCharAtCursor` (`selectionStart ?? value.length`) så att `¿`/`¡` nu sätts in i början av fältet när markören står på index `0`.
-  - Separerat accenttecken (`á é í ó ú`) från egna bokstäver (`distinctLetters: ["ñ"]` i `config.js`) för tydligare *"Nästan rätt"*-feedback.
-  - Låst `🔊 Lyssna`-knappen tills svaret visas så att man inte råkar avslöja svaret, lagt till `🔊 Läs exempel` i exempelpanelen och gjort `es-ES`-röstmatchningen mer robust (`voiceschanged` + `_`/`-`-normalisering).
-  - Rättat SRS för **Igen** (`due = now` + kort `recentIds`-kö) så att *"Att repetera nu"* uppdateras direkt och missade kort kommer tillbaka efter 1–2 kort.
-  - Lagt till validering (`sanitizeProgress`) vid läsning/import, UTF-8-säker `TextEncoder`/`TextDecoder` i stället för deprecated `escape()`/`unescape()`, DST-säker `Date.UTC`-jämförelse för streak, tvåstegsbekräftelse på **Nollställ** samt `Escape`/bakgrundsklick för att stänga modalen.
-  - Flyttat kvarvarande hårdkodade UI-texter till `config.js`, ersatt `innerHTML` i filter-listor med `createElement("option")`, dolt helskärmsknappen där Fullscreen API saknas (t.ex. iOS) och begränsat auto-focus till pekdon/desktop.
-- **`cards.js`**
-  - Tagit bort `"esta"` ur `accept` på `p01` (så att saknat accenttecken ger *"Nästan rätt"* i stället för *"Rätt"*).
-  - Justerat `vb05` (`vamos`), `vb08` (`vi` – förklarar avsaknaden av accenttecken i stället för att kalla den oregelbunden), `p03` (genusnot), `vb10` (`tú tengas`), `s01`, `s02` (fullständig betoning) och `s03`.
-- **`index.html` & `style.css`**
-  - Uppdaterat cache-busting till `?v=2`.
-  - Större tryckytor på specialteckenknapparna (`40×42 px`), tydliga `:disabled`-stilar, grön markering när dagligt mål är nått och scrollbar modal.
+## Nyheter i v3
+- **Ren startsida (1. Nivel → 2. Práctica):** Välj först nivå (`A1`, `A2`, `B1`, `Todas`) och sedan övningstyp – ingen menyrad eller undertitel som stjäl plats inne i övningen.
+- **2 knappar i stället för 4 SRS-intervall:** `Otra vez` (*Öva igen*) och `¡Lo sé!` (*Kan det*). Missade kort återkommer automatiskt efter 1–2 kort i passet.
+- **Gloskort (tryck på kortet) med båda språken synliga samtidigt:** Svaret visas direkt under frågan med **spanska ordet + betoning + svenska översättningen** och `🔊`.
+- **Riktningsväljare (`ES → SV` / `SV → ES`)** i *Gloskort* och *Meningar & fraser*.
+- **Nytt läge: Emoji + ord** för 42 konkreta substantiv (t.ex. `🚗 el coche`, `💧 el agua`) med bild och genusfärg direkt på framsidan.
+- **Färgkodning och symboler:** Stormblå (`♂ el`), terrakotta (`♀ la`), `⚠` för genusfällor, mossgrön (`↻ verb`), varm ockra (`◈ adj/adv/uttryck`), dämpad plommon (`⇄ par`) och petroleum/teal (`💬 fras`). När du ska gissa artikeln själv döljs genusfärgen tills svaret visas.
+- **Lyssna-knapp (`🔊 Escuchar`)** visas på framsidan när framsidan har ett spanskt ord/fras, och döljs helt när framsidan bara är svensk (ingen *"Efter svar"*-knapp).
+- **Förväxlingspar med hela meningar:** Snabba valknappar (`es`/`está`, `por`/`para`, `gusta`/`gustan`, `lo`/`la`/`le`) som visar **hela den ifyllda spanska meningen + full svensk översättning** efter svar.
+- **Spanska UI-ord:** `Menú`, `Comprobar`, `Respuesta…`, `¡Correcto!`, `Incorrecto`, `Casi…`, `Otra vez`, `¡Lo sé!`, `Escuchar`, `Toca la tarjeta`.
+- **Bortplockat för renare vy:** Streak, *"Nytt kort"*, *"Efter svar"*, Data-knappen (export/import) och tung header inne i övningen. Extra `padding-bottom` för iOS-verktygsfältet (`env(safe-area-inset-bottom)`).
+- **115 kort totalt:** 42 konkreta substantiv med emoji + 30 övriga glosor + 19 verbdrillar + 12 förväxlingspar + 12 vardagsmeningar.
 
 ## Filer
 - `index.html`
@@ -28,4 +25,4 @@ En återanvändbar språkspelsmotor byggd för GitHub Pages (HTML/CSS/JS utan ex
 
 ## Så uppdaterar du på GitHub Pages
 1. Ersätt `index.html`, `style.css`, `config.js`, `cards.js` och `engine.js` i rotmappen i ditt repo.
-2. Vänta en minut tills GitHub Pages har publicerat om sidan och ladda om i webbläsaren (`?v=2` hjälper mot gammal cache).
+2. Vänta en minut tills GitHub Pages har publicerat om sidan och ladda om (`?v=3` hjälper mot gammal cache).

@@ -2,137 +2,122 @@
 <html lang="sv">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Språk-träner</title>
-  <link rel="stylesheet" href="style.css?v=2" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Entrenador de español</title>
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
-    <header class="top-bar">
-      <div class="brand">
+    <!-- START / MENU VIEW -->
+    <section id="view-menu" class="view">
+      <header class="menu-header">
         <span class="brand-badge" id="brand-badge">ES</span>
-        <div>
-          <h1 id="app-title">Laddar...</h1>
-          <p class="subtitle" id="app-subtitle"></p>
-        </div>
+        <h1 id="app-title">Entrenador de español</h1>
+      </header>
+
+      <div class="menu-group">
+        <p class="menu-step" id="step-level-label"></p>
+        <div id="level-grid" class="level-grid" role="group" aria-label="Nivå"></div>
       </div>
 
-      <div class="header-actions">
-        <button id="btn-sync" class="icon-btn" type="button" title="Export / import av framsteg">⇄ Data</button>
-        <button id="btn-fullscreen" class="icon-btn" type="button" title="Helskärmsläge" aria-label="Helskärmsläge">⛶</button>
+      <div class="menu-group">
+        <p class="menu-step" id="step-mode-label"></p>
+        <div id="mode-grid" class="mode-grid"></div>
       </div>
-    </header>
 
-    <section class="stats-strip" aria-label="Dagens statistik">
-      <div class="stat-pill"><span id="stat-due-label"></span>: <strong id="stat-due">0</strong></div>
-      <div class="stat-pill" id="stat-today-pill"><span id="stat-today-label"></span>: <strong id="stat-today">0/15</strong></div>
-      <div class="stat-pill"><span id="stat-streak-label"></span>: <strong id="stat-streak">0</strong></div>
+      <footer class="menu-footer">
+        <p id="footer-note"></p>
+      </footer>
     </section>
 
-    <section class="controls-bar">
-      <div class="mode-tabs" role="tablist" aria-label="Övningsläge">
-        <button id="tab-flashcard" class="tab-btn active" data-mode="flashcard" role="tab" aria-selected="true" type="button"></button>
-        <button id="tab-type" class="tab-btn" data-mode="type" role="tab" aria-selected="false" type="button"></button>
-        <button id="tab-drill" class="tab-btn" data-mode="drill" role="tab" aria-selected="false" type="button"></button>
-      </div>
+    <!-- PRACTICE VIEW -->
+    <section id="view-practice" class="view hidden">
+      <header class="practice-bar">
+        <button id="btn-menu" class="bar-btn" type="button"></button>
+        <div class="practice-bar-mid">
+          <span id="practice-level-pill" class="mini-pill"></span>
+          <button id="btn-dir-toggle" class="dir-pill hidden" type="button" title="Byt riktning"></button>
+        </div>
+        <span id="stat-today-pill" class="today-pill"><span id="stat-today-label"></span> <strong id="stat-today">0/15</strong></span>
+      </header>
 
-      <div class="filters">
-        <select id="filter-category" aria-label="Välj kategori"></select>
-        <select id="filter-level" aria-label="Välj nivå"></select>
-      </div>
+      <main id="card-stage" class="stage-card theme-neutral">
+        <div class="card-meta">
+          <div class="meta-left">
+            <span id="card-type-pill" class="type-pill"></span>
+            <span id="card-level-tag" class="level-tag"></span>
+          </div>
+          <button id="btn-speak-front" class="speak-btn hidden" type="button" aria-label="Escuchar"></button>
+        </div>
+
+        <!-- Prompt area (always kept visible when revealed!) -->
+        <div id="prompt-area" class="prompt-area">
+          <div id="card-emoji" class="card-emoji hidden" aria-hidden="true"></div>
+          <p id="card-subprompt" class="subprompt hidden"></p>
+          <h2 id="card-front" class="card-front"></h2>
+          <p id="tap-hint" class="tap-hint hidden"></p>
+        </div>
+
+        <!-- Pair choice buttons (for pair mode) -->
+        <div id="choices-area" class="choices-area hidden"></div>
+
+        <!-- Typing area (for type & drill modes) -->
+        <div id="type-area" class="type-area hidden">
+          <div class="input-row">
+            <input id="answer-input" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
+            <button id="btn-check" class="btn btn-primary" type="button"></button>
+          </div>
+          <div id="accent-bar" class="accent-bar"></div>
+        </div>
+
+        <!-- Stacked revealed answer (both ES and SV visible together) -->
+        <div id="answer-area" class="answer-area hidden">
+          <div id="feedback-banner" class="feedback-banner hidden" role="status" aria-live="polite"></div>
+
+          <div class="answer-block">
+            <div class="answer-es-row">
+              <span id="card-answer-es" class="answer-es"></span>
+              <button id="btn-speak-back" class="mini-speak-btn" type="button" aria-label="Escuchar">🔊</button>
+            </div>
+            <div id="card-stress" class="answer-stress hidden"></div>
+            <div id="card-answer-sv" class="answer-sv"></div>
+          </div>
+
+          <div id="override-row" class="override-row hidden">
+            <button id="btn-accept-anyway" class="btn-link" type="button"></button>
+          </div>
+
+          <div class="rate-buttons">
+            <button id="btn-again" class="rate-btn rate-again" type="button">
+              <span id="lbl-again"></span>
+              <small id="lbl-again-sub"></small>
+            </button>
+            <button id="btn-know" class="rate-btn rate-know" type="button">
+              <span id="lbl-know"></span>
+              <small id="lbl-know-sub"></small>
+            </button>
+          </div>
+        </div>
+
+        <!-- Compact progressive scaffolding -->
+        <div class="scaffolding-bar">
+          <button id="btn-hint" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-hint"></button>
+          <button id="btn-example" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-example"></button>
+          <button id="btn-rule" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-rule"></button>
+        </div>
+
+        <div id="panel-hint" class="info-panel hidden"></div>
+        <div id="panel-example" class="info-panel hidden">
+          <span id="panel-example-text"></span>
+          <button id="btn-speak-example" class="mini-speak-btn hidden" type="button" aria-label="Escuchar">🔊</button>
+        </div>
+        <div id="panel-rule" class="info-panel hidden"></div>
+      </main>
     </section>
-
-    <main id="card-stage" class="stage-card">
-      <div class="card-meta">
-        <div>
-          <span id="card-cat-pill" class="pill"></span>
-          <span id="card-level-tag" class="tag"></span>
-          <span id="card-srs-tag" class="tag muted"></span>
-        </div>
-        <button id="btn-speak" class="speak-btn" type="button" disabled aria-label="Lyssna på uttal"></button>
-      </div>
-
-      <!-- Prompt -->
-      <div id="prompt-area" class="prompt-area">
-        <p id="card-subprompt" class="subprompt hidden"></p>
-        <h2 id="card-front" class="card-front"></h2>
-      </div>
-
-      <!-- Progressive scaffolding buttons -->
-      <div class="scaffolding-bar">
-        <button id="btn-hint" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-hint"></button>
-        <button id="btn-example" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-example"></button>
-        <button id="btn-rule" class="chip-btn" type="button" aria-expanded="false" aria-controls="panel-rule"></button>
-      </div>
-
-      <div id="panel-hint" class="info-panel hidden"></div>
-      <div id="panel-example" class="info-panel hidden">
-        <span id="panel-example-text"></span>
-        <button id="btn-speak-example" class="mini-speak-btn hidden" type="button"></button>
-      </div>
-      <div id="panel-rule" class="info-panel hidden"></div>
-
-      <!-- Input area (for type & drill modes) -->
-      <div id="type-area" class="type-area hidden">
-        <div class="input-row">
-          <input id="answer-input" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
-          <button id="btn-check" class="btn btn-primary" type="button"></button>
-        </div>
-        <p id="accent-hint" class="accent-hint"></p>
-        <div id="accent-bar" class="accent-bar"></div>
-      </div>
-
-      <!-- Flip button (for flashcard mode) -->
-      <div id="flip-area" class="flip-area">
-        <button id="btn-show-answer" class="btn btn-primary btn-wide" type="button"></button>
-      </div>
-
-      <!-- Answer / feedback area -->
-      <div id="answer-area" class="answer-area hidden">
-        <div id="feedback-banner" class="feedback-banner hidden" role="status" aria-live="polite"></div>
-        <div class="answer-display">
-          <div class="answer-word" id="card-answer"></div>
-          <div class="answer-stress" id="card-stress"></div>
-        </div>
-        <div id="override-row" class="override-row hidden">
-          <button id="btn-accept-anyway" class="btn btn-secondary btn-sm" type="button"></button>
-        </div>
-
-        <p id="rate-prompt" class="rate-prompt"></p>
-        <div class="srs-buttons">
-          <button class="srs-btn srs-again" data-quality="1" type="button"><span class="srs-lbl" id="lbl-again-title"></span><span class="srs-sub" id="lbl-again-sub"></span></button>
-          <button class="srs-btn srs-hard" data-quality="2" type="button"><span class="srs-lbl" id="lbl-hard-title"></span><span class="srs-sub" id="lbl-hard"></span></button>
-          <button class="srs-btn srs-good" data-quality="3" type="button"><span class="srs-lbl" id="lbl-good-title"></span><span class="srs-sub" id="lbl-good"></span></button>
-          <button class="srs-btn srs-easy" data-quality="4" type="button"><span class="srs-lbl" id="lbl-easy-title"></span><span class="srs-sub" id="lbl-easy"></span></button>
-        </div>
-      </div>
-    </main>
-
-    <!-- Export / Import modal -->
-    <div id="sync-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sync-title">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h3 id="sync-title">Spara / flytta framsteg</h3>
-          <button id="btn-close-sync" class="icon-btn" type="button" aria-label="Stäng">✕</button>
-        </div>
-        <p class="modal-desc">Kopiera koden för att ta med din streak och SRS-statistik till en annan enhet, eller klistra in en tidigare kod.</p>
-        <textarea id="sync-code" rows="5" placeholder="Export/import-kod..." aria-label="Export/import-kod"></textarea>
-        <div class="modal-actions">
-          <button id="btn-export" class="btn btn-secondary btn-sm" type="button">Skapa &amp; kopiera kod</button>
-          <button id="btn-import" class="btn btn-primary btn-sm" type="button">Importera kod</button>
-          <button id="btn-reset-data" class="btn btn-ghost btn-sm" type="button">Nollställ</button>
-        </div>
-        <p id="sync-feedback" class="sync-feedback" role="status" aria-live="polite"></p>
-      </div>
-    </div>
-
-    <footer class="site-footer">
-      <p id="footer-note"></p>
-    </footer>
   </div>
 
-  <script src="config.js?v=2"></script>
-  <script src="cards.js?v=2"></script>
-  <script src="engine.js?v=2"></script>
+  <script src="config.js?v=3"></script>
+  <script src="cards.js?v=3"></script>
+  <script src="engine.js?v=3"></script>
 </body>
 </html>

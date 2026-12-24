@@ -8,8 +8,8 @@
     return;
   }
 
-  const DAY_MS = 24 * 60 * 60 * 1000;
   const UI = CFG.ui || {};
+  const META = CFG.wordMeta || {};
   const DISTINCT_LETTERS = Array.isArray(CFG.distinctLetters)
     ? CFG.distinctLetters.map(ch => ch.toLowerCase())
     : [];
@@ -22,20 +22,9 @@
     return `${y}-${m}-${day}`;
   }
 
-  function dateDiffDays(aStr, bStr) {
-    const [ay, am, ad] = aStr.split("-").map(Number);
-    const [by, bm, bd] = bStr.split("-").map(Number);
-    if ([ay, am, ad, by, bm, bd].some(n => !Number.isFinite(n))) return 0;
-    const utcA = Date.UTC(ay, am - 1, ad);
-    const utcB = Date.UTC(by, bm - 1, bd);
-    return Math.round((utcB - utcA) / DAY_MS);
-  }
-
   function defaultProgress() {
     return {
-      srs: {}, // cardId -> { reps, interval, ease, due }
-      streak: 0,
-      lastStudyDate: "",
+      known: {}, // cardId -> true
       todayDate: todayStr(),
       todayCount: 0
     };
@@ -44,60 +33,81 @@
   function sanitizeProgress(raw) {
     const base = defaultProgress();
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
-    if (raw.srs && typeof raw.srs === "object" && !Array.isArray(raw.srs)) {
-      for (const [id, rec] of Object.entries(raw.srs)) {
-        if (!rec || typeof rec !== "object" || Array.isArray(rec)) continue;
-        const reps = Number.isFinite(rec.reps) && rec.reps >= 0 ? Math.floor(rec.reps) : 0;
-        const interval = Number.isFinite(rec.interval) && rec.interval >= 0 ? Math.floor(rec.interval) : 0;
-        const ease = Number.isFinite(rec.ease) ? Math.min(3.0, Math.max(1.3, rec.ease)) : 2.5;
-        const due = Number.isFinite(rec.due) && rec.due >= 0 ? rec.due : 0;
-        base.srs[id] = { reps, interval, ease, due };
+    if (raw.known && typeof raw.known === "object" && !Array.isArray(raw.known)) {
+      for (const [id, val] of Object.entries(raw.known)) {
+        if (val === true) base.known[id] = true;
       }
     }
-    base.streak = Number.isFinite(raw.streak) && raw.streak >= 0 ? Math.floor(raw.streak) : 0;
-    base.lastStudyDate = typeof raw.lastStudyDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.lastStudyDate)
-      ? raw.lastStudyDate
-      : "";
     base.todayDate = typeof raw.todayDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.todayDate)
       ? raw.todayDate
       : todayStr();
-    base.todayCount = Number.isFinite(raw.todayCount) && raw.todayCount >= 0 ? Math.floor(raw.todayCount) : 0;
+    base.todayCount = Number.isFinite(raw.todayCount) && raw.todayCount >= 0
+      ? Math.floor(raw.todayCount)
+      : 0;
     return base;
   }
 
   let progress = loadProgress();
-  let mode = "flashcard"; // "flashcard" | "type" | "drill"
-  let filterCat = "all";
-  let filterLevel = "all";
+  let selectedLevel = "all";
+  let currentMode = null; // "gloskort" | "emoji" | "type" | "drill" | "pair" | "sentence"
+  let direction = "es-sv"; // "es-sv" | "sv-es"
   let currentCard = null;
   let answerRevealed = false;
   let lastWrongInput = false;
+  let retryQueue = []; // cardIds marked "Otra vez" (shown again after 1–2 cards)
   let recentIds = [];
-  let resetConfirmTimer = null;
   let cachedVoices = [];
 
   const els = {
+    viewMenu: document.getElementById("view-menu"),
+    viewPractice: document.getElementById("view-practice"),
     badge: document.getElementById("brand-badge"),
     title: document.getElementById("app-title"),
-    subtitle: document.getElementById("app-subtitle"),
-    statDueLabel: document.getElementById("stat-due-label"),
-    statDue: document.getElementById("stat-due"),
+    stepLevelLabel: document.getElementById("step-level-label"),
+    stepModeLabel: document.getElementById("step-mode-label"),
+    levelGrid: document.getElementById("level-grid"),
+    modeGrid: document.getElementById("mode-grid"),
+    footerNote: document.getElementById("footer-note"),
+
+    btnMenu: document.getElementById("btn-menu"),
+    practiceLevelPill: document.getElementById("practice-level-pill"),
+    btnDirToggle: document.getElementById("btn-dir-toggle"),
     statTodayPill: document.getElementById("stat-today-pill"),
     statTodayLabel: document.getElementById("stat-today-label"),
     statToday: document.getElementById("stat-today"),
-    statStreakLabel: document.getElementById("stat-streak-label"),
-    statStreak: document.getElementById("stat-streak"),
-    tabFlashcard: document.getElementById("tab-flashcard"),
-    tabType: document.getElementById("tab-type"),
-    tabDrill: document.getElementById("tab-drill"),
-    filterCat: document.getElementById("filter-category"),
-    filterLevel: document.getElementById("filter-level"),
-    catPill: document.getElementById("card-cat-pill"),
+
+    stage: document.getElementById("card-stage"),
+    typePill: document.getElementById("card-type-pill"),
     levelTag: document.getElementById("card-level-tag"),
-    srsTag: document.getElementById("card-srs-tag"),
-    btnSpeak: document.getElementById("btn-speak"),
+    btnSpeakFront: document.getElementById("btn-speak-front"),
+
+    emoji: document.getElementById("card-emoji"),
     subprompt: document.getElementById("card-subprompt"),
     front: document.getElementById("card-front"),
+    tapHint: document.getElementById("tap-hint"),
+
+    choicesArea: document.getElementById("choices-area"),
+    typeArea: document.getElementById("type-area"),
+    answerInput: document.getElementById("answer-input"),
+    btnCheck: document.getElementById("btn-check"),
+    accentBar: document.getElementById("accent-bar"),
+
+    answerArea: document.getElementById("answer-area"),
+    feedbackBanner: document.getElementById("feedback-banner"),
+    answerEs: document.getElementById("card-answer-es"),
+    btnSpeakBack: document.getElementById("btn-speak-back"),
+    stress: document.getElementById("card-stress"),
+    answerSv: document.getElementById("card-answer-sv"),
+    overrideRow: document.getElementById("override-row"),
+    btnAcceptAnyway: document.getElementById("btn-accept-anyway"),
+
+    btnAgain: document.getElementById("btn-again"),
+    btnKnow: document.getElementById("btn-know"),
+    lblAgain: document.getElementById("lbl-again"),
+    lblAgainSub: document.getElementById("lbl-again-sub"),
+    lblKnow: document.getElementById("lbl-know"),
+    lblKnowSub: document.getElementById("lbl-know-sub"),
+
     btnHint: document.getElementById("btn-hint"),
     btnExample: document.getElementById("btn-example"),
     btnRule: document.getElementById("btn-rule"),
@@ -105,44 +115,8 @@
     panelExample: document.getElementById("panel-example"),
     panelExampleText: document.getElementById("panel-example-text"),
     btnSpeakExample: document.getElementById("btn-speak-example"),
-    panelRule: document.getElementById("panel-rule"),
-    typeArea: document.getElementById("type-area"),
-    answerInput: document.getElementById("answer-input"),
-    btnCheck: document.getElementById("btn-check"),
-    accentHint: document.getElementById("accent-hint"),
-    accentBar: document.getElementById("accent-bar"),
-    flipArea: document.getElementById("flip-area"),
-    btnShowAnswer: document.getElementById("btn-show-answer"),
-    answerArea: document.getElementById("answer-area"),
-    feedbackBanner: document.getElementById("feedback-banner"),
-    cardAnswer: document.getElementById("card-answer"),
-    cardStress: document.getElementById("card-stress"),
-    overrideRow: document.getElementById("override-row"),
-    btnAcceptAnyway: document.getElementById("btn-accept-anyway"),
-    ratePrompt: document.getElementById("rate-prompt"),
-    lblAgainTitle: document.getElementById("lbl-again-title"),
-    lblAgainSub: document.getElementById("lbl-again-sub"),
-    lblHardTitle: document.getElementById("lbl-hard-title"),
-    lblHard: document.getElementById("lbl-hard"),
-    lblGoodTitle: document.getElementById("lbl-good-title"),
-    lblGood: document.getElementById("lbl-good"),
-    lblEasyTitle: document.getElementById("lbl-easy-title"),
-    lblEasy: document.getElementById("lbl-easy"),
-    btnFullscreen: document.getElementById("btn-fullscreen"),
-    btnSync: document.getElementById("btn-sync"),
-    syncModal: document.getElementById("sync-modal"),
-    btnCloseSync: document.getElementById("btn-close-sync"),
-    syncCode: document.getElementById("sync-code"),
-    btnExport: document.getElementById("btn-export"),
-    btnImport: document.getElementById("btn-import"),
-    btnResetData: document.getElementById("btn-reset-data"),
-    syncFeedback: document.getElementById("sync-feedback"),
-    footerNote: document.getElementById("footer-note")
+    panelRule: document.getElementById("panel-rule")
   };
-
-  function formatDays(days) {
-    return `${days} ${days === 1 ? (UI.daySingular || "dag") : (UI.dayPlural || "dagar")}`;
-  }
 
   function loadProgress() {
     try {
@@ -160,143 +134,240 @@
     } catch (_) {}
   }
 
-  function refreshStreakForToday() {
+  function refreshToday() {
     const t = todayStr();
     if (progress.todayDate !== t) {
       progress.todayDate = t;
       progress.todayCount = 0;
     }
-    if (progress.lastStudyDate) {
-      const diffDays = dateDiffDays(progress.lastStudyDate, t);
-      if (diffDays > 1) {
-        progress.streak = 0;
-      }
-    }
   }
 
-  function recordStudyCompletion() {
-    const t = todayStr();
-    refreshStreakForToday();
-    progress.todayCount += 1;
-    if (progress.lastStudyDate !== t) {
-      if (progress.lastStudyDate) {
-        const diffDays = dateDiffDays(progress.lastStudyDate, t);
-        progress.streak = diffDays === 1 ? progress.streak + 1 : 1;
-      } else {
-        progress.streak = 1;
-      }
-      progress.lastStudyDate = t;
-    }
-    saveProgress();
+  function updateTodayPill() {
+    refreshToday();
+    els.statToday.textContent = `${progress.todayCount}/${CFG.dailyGoal}`;
+    els.statTodayPill.classList.toggle("goal-met", progress.todayCount >= CFG.dailyGoal);
   }
 
-  function getPool() {
+  function getPoolFor(modeId, levelId) {
     return CARDS.filter(c => {
-      if (mode === "drill" && c.type !== "verb") return false;
-      if (mode !== "drill" && filterCat !== "all" && c.category !== filterCat) return false;
-      if (filterLevel !== "all" && c.level !== filterLevel) return false;
-      return true;
+      if (levelId !== "all" && c.level !== levelId) return false;
+      if (modeId === "gloskort") return c.type === "vocab";
+      if (modeId === "emoji") return c.type === "vocab" && Boolean(c.emoji);
+      if (modeId === "type") return c.type === "vocab" || c.type === "sentence";
+      if (modeId === "drill") return c.type === "verb";
+      if (modeId === "pair") return c.type === "pair";
+      if (modeId === "sentence") return c.type === "sentence";
+      return false;
     });
   }
 
-  function isDue(cardId) {
-    const rec = progress.srs[cardId];
-    if (!rec) return false;
-    return rec.due <= Date.now();
+  function getModeObj(modeId) {
+    return (CFG.modes || []).find(m => m.id === modeId) || null;
   }
 
-  function computeNextIntervals(cardId) {
-    const rec = progress.srs[cardId] || { reps: 0, interval: 0, ease: 2.5, due: 0 };
-    const good = rec.reps === 0 ? 3 : Math.max(2, Math.round(rec.interval * rec.ease));
-    const easy = rec.reps === 0 ? 6 : Math.max(4, Math.round(rec.interval * rec.ease * 1.3));
-    return { good, easy };
+  function isTapRevealMode() {
+    return currentMode === "gloskort" || currentMode === "emoji" || currentMode === "sentence";
   }
 
-  function applySrs(cardId, quality) {
-    const now = Date.now();
-    const rec = progress.srs[cardId] || { reps: 0, interval: 0, ease: 2.5, due: 0 };
-    if (quality === 1) {
-      rec.reps = 0;
-      rec.interval = 0;
-      rec.ease = Math.max(1.3, rec.ease - 0.2);
-      // Mark as due immediately so "Att repetera nu" stays accurate;
-      // recentIds delays showing it back-to-back in pickNextCard().
-      rec.due = now;
-    } else if (quality === 2) {
-      rec.reps = Math.max(1, rec.reps);
-      rec.interval = 1;
-      rec.ease = Math.max(1.3, rec.ease - 0.12);
-      rec.due = now + DAY_MS;
-    } else if (quality === 3) {
-      rec.interval = rec.reps === 0 ? 3 : Math.max(2, Math.round(rec.interval * rec.ease));
-      rec.reps += 1;
-      rec.due = now + rec.interval * DAY_MS;
-    } else {
-      rec.interval = rec.reps === 0 ? 6 : Math.max(4, Math.round(rec.interval * rec.ease * 1.3));
-      rec.reps += 1;
-      rec.ease = Math.min(3.0, rec.ease + 0.1);
-      rec.due = now + rec.interval * DAY_MS;
+  function isSpanishFront() {
+    if (!currentCard) return false;
+    if (currentMode === "emoji") return true;
+    if (currentMode === "gloskort" || currentMode === "sentence") return direction === "es-sv";
+    return false;
+  }
+
+  function shouldMaskGenderOnFront(card) {
+    if (!card || card.pos !== "noun" || answerRevealed) return false;
+    // Hide stormblå/terrakotta border when the user must produce the article themselves.
+    return currentMode === "type" || (currentMode === "gloskort" && direction === "sv-es");
+  }
+
+  function getCardVisual(card) {
+    if (!card) return { theme: "neutral", label: "", symbol: "" };
+
+    if (shouldMaskGenderOnFront(card)) {
+      const m = META.nounNeutral || { label: "substantiv", symbol: "■" };
+      return { theme: "neutral", label: `${m.symbol} ${m.label}`, symbol: m.symbol };
     }
-    progress.srs[cardId] = rec;
 
-    recentIds.push(cardId);
-    if (recentIds.length > 2) recentIds.shift();
+    const trap = card.genderTrap ? (META.trapSuffix || " ⚠") : "";
+    if (card.pos === "noun" && card.gender === "m") {
+      const m = META.masc || { label: "el · mask", symbol: "♂" };
+      return { theme: "masc", label: `${m.symbol} ${m.label}${trap}`, symbol: m.symbol };
+    }
+    if (card.pos === "noun" && card.gender === "f") {
+      const m = META.fem || { label: "la · fem", symbol: "♀" };
+      return { theme: "fem", label: `${m.symbol} ${m.label}${trap}`, symbol: m.symbol };
+    }
+    if (card.pos === "verb" || card.type === "verb") {
+      const m = META.verb || { label: "verb", symbol: "↻" };
+      return { theme: "verb", label: `${m.symbol} ${m.label}`, symbol: m.symbol };
+    }
+    if (card.pos === "pair" || card.type === "pair") {
+      const m = META.pair || { label: "par", symbol: "⇄" };
+      return { theme: "pair", label: `${m.symbol} ${card.pairLabel || m.label}`, symbol: m.symbol };
+    }
+    if (card.pos === "sentence" || card.type === "sentence") {
+      const m = META.sentence || { label: "fras", symbol: "💬" };
+      return { theme: "sentence", label: `${m.symbol} ${m.label}`, symbol: m.symbol };
+    }
+    const m = META[card.pos] || META.adj || { label: "ord", symbol: "◈" };
+    return { theme: "other", label: `${m.symbol} ${m.label}`, symbol: m.symbol };
+  }
 
-    recordStudyCompletion();
-    updateStats();
+  function applyCardTheme(card) {
+    const vis = getCardVisual(card);
+    els.stage.classList.remove(
+      "theme-neutral", "theme-masc", "theme-fem",
+      "theme-verb", "theme-other", "theme-pair", "theme-sentence"
+    );
+    els.stage.classList.add(`theme-${vis.theme}`);
+    els.typePill.textContent = vis.label;
+  }
+
+  function showMenu() {
+    currentMode = null;
+    els.viewPractice.classList.add("hidden");
+    els.viewMenu.classList.remove("hidden");
+    renderMenu();
+  }
+
+  function startMode(modeId) {
+    const pool = getPoolFor(modeId, selectedLevel);
+    if (!pool.length) return;
+    currentMode = modeId;
+    retryQueue = [];
+    recentIds = [];
+    if (modeId === "emoji") direction = "es-sv";
+
+    els.viewMenu.classList.add("hidden");
+    els.viewPractice.classList.remove("hidden");
+
+    const lvlObj = (CFG.levels || []).find(l => l.id === selectedLevel);
+    els.practiceLevelPill.textContent = lvlObj ? lvlObj.label : selectedLevel;
+
+    const modeObj = getModeObj(modeId);
+    els.btnDirToggle.classList.toggle("hidden", !(modeObj && modeObj.hasDirection));
+    updateDirButton();
+    updateTodayPill();
     pickNextCard();
   }
 
-  function updateStats() {
-    refreshStreakForToday();
-    const dueCount = CARDS.filter(c => isDue(c.id)).length;
-    els.statDue.textContent = dueCount;
-    els.statToday.textContent = `${progress.todayCount}/${CFG.dailyGoal}`;
-    els.statTodayPill.classList.toggle("goal-met", progress.todayCount >= CFG.dailyGoal);
-    els.statStreak.textContent = formatDays(progress.streak);
+  function updateDirButton() {
+    els.btnDirToggle.textContent = direction === "es-sv"
+      ? (UI.dirEsToSv || "ES → SV")
+      : (UI.dirSvToEs || "SV → ES");
+  }
+
+  function renderMenu() {
+    els.levelGrid.innerHTML = "";
+    (CFG.levels || []).forEach(lvl => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "level-btn" + (lvl.id === selectedLevel ? " active" : "");
+      const st = document.createElement("strong");
+      st.textContent = lvl.label;
+      const sm = document.createElement("small");
+      sm.textContent = lvl.sub;
+      btn.appendChild(st);
+      btn.appendChild(sm);
+      btn.addEventListener("click", () => {
+        selectedLevel = lvl.id;
+        renderMenu();
+      });
+      els.levelGrid.appendChild(btn);
+    });
+
+    els.modeGrid.innerHTML = "";
+    (CFG.modes || []).forEach(m => {
+      const count = getPoolFor(m.id, selectedLevel).length;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "mode-card";
+      card.dataset.theme = m.theme;
+      card.disabled = count === 0;
+
+      const top = document.createElement("div");
+      top.className = "mode-card-top";
+      const sym = document.createElement("span");
+      sym.className = "mode-symbol";
+      sym.textContent = m.symbol;
+      const cnt = document.createElement("span");
+      cnt.className = "mode-count";
+      cnt.textContent = `${count} ${UI.cardsUnit || "kort"}`;
+      top.appendChild(sym);
+      top.appendChild(cnt);
+
+      const title = document.createElement("span");
+      title.className = "mode-title";
+      title.textContent = m.title;
+
+      const sub = document.createElement("span");
+      sub.className = "mode-sub";
+      sub.textContent = m.sub;
+
+      card.appendChild(top);
+      card.appendChild(title);
+      card.appendChild(sub);
+
+      card.addEventListener("click", () => startMode(m.id));
+      els.modeGrid.appendChild(card);
+    });
   }
 
   function pickNextCard() {
-    const pool = getPool();
+    const pool = getPoolFor(currentMode, selectedLevel);
     if (!pool.length) {
       currentCard = null;
-      answerRevealed = false;
-      els.front.textContent = UI.emptyPool || "Inga kort matchar filtret.";
-      els.catPill.textContent = "";
-      els.levelTag.textContent = "";
-      els.srsTag.textContent = "";
-      els.btnSpeak.disabled = true;
-      els.btnSpeak.textContent = UI.btnSpeakLocked || "🔊 Efter svar";
+      els.front.textContent = UI.emptyPool || "Inga kort matchar nivån.";
+      els.emoji.classList.add("hidden");
       els.subprompt.classList.add("hidden");
-      els.flipArea.classList.add("hidden");
+      els.tapHint.classList.add("hidden");
+      els.choicesArea.classList.add("hidden");
       els.typeArea.classList.add("hidden");
       els.answerArea.classList.add("hidden");
-      resetScaffolding();
+      els.btnSpeakFront.classList.add("hidden");
       return;
     }
 
-    const due = pool.filter(c => isDue(c.id));
-    const unseen = pool.filter(c => !progress.srs[c.id]);
-
-    // Prefer non-recent due cards; otherwise unseen cards; otherwise any due; otherwise pool.
-    const freshDue = due.filter(c => !recentIds.includes(c.id));
-    let candidates;
-    if (freshDue.length) {
-      candidates = freshDue;
-    } else if (unseen.length) {
-      candidates = unseen;
-    } else if (due.length) {
-      candidates = due;
-    } else {
-      candidates = pool;
+    // 1. Check retryQueue for cards not shown in the last 1–2 turns.
+    let chosen = null;
+    for (let i = 0; i < retryQueue.length; i++) {
+      const qId = retryQueue[i];
+      const match = pool.find(c => c.id === qId);
+      if (match && !recentIds.includes(qId)) {
+        chosen = match;
+        retryQueue.splice(i, 1);
+        break;
+      }
     }
 
-    if (currentCard && candidates.length > 1) {
-      const filtered = candidates.filter(c => c.id !== currentCard.id);
-      if (filtered.length) candidates = filtered;
+    // 2. Otherwise prefer cards not yet marked "¡Lo sé!".
+    if (!chosen) {
+      let unseen = pool.filter(c => !progress.known[c.id]);
+      if (unseen.length > 1) {
+        const freshUnseen = unseen.filter(c => !recentIds.includes(c.id));
+        if (freshUnseen.length) unseen = freshUnseen;
+      }
+      if (unseen.length) {
+        chosen = unseen[Math.floor(Math.random() * unseen.length)];
+      }
     }
 
-    currentCard = candidates[Math.floor(Math.random() * candidates.length)];
+    // 3. Fallback: cycle through retryQueue or all cards in pool.
+    if (!chosen && retryQueue.length) {
+      const qId = retryQueue.shift();
+      chosen = pool.find(c => c.id === qId) || null;
+    }
+    if (!chosen) {
+      let candidates = pool;
+      if (currentCard && candidates.length > 1) {
+        candidates = candidates.filter(c => c.id !== currentCard.id);
+      }
+      chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    }
+
+    currentCard = chosen;
     renderCard();
   }
 
@@ -318,11 +389,14 @@
     return (idx !== -1 ? example.slice(0, idx) : example).trim();
   }
 
-  function setSpeakUnlocked(unlocked) {
-    els.btnSpeak.disabled = !unlocked;
-    els.btnSpeak.textContent = unlocked
-      ? (UI.btnSpeak || "🔊 Lyssna")
-      : (UI.btnSpeakLocked || "🔊 Efter svar");
+  function getBackSpanish(card) {
+    return card.fullAnswer || card.answer;
+  }
+
+  function getBackSwedish(card) {
+    if (card.type === "pair") return card.translation || "";
+    if (card.type === "verb") return card.svMeaning || "";
+    return card.front;
   }
 
   function renderCard() {
@@ -330,61 +404,139 @@
     answerRevealed = false;
     lastWrongInput = false;
     resetScaffolding();
-    setSpeakUnlocked(false);
+    applyCardTheme(currentCard);
 
-    const catObj = CFG.categories.find(c => c.id === currentCard.category);
-    els.catPill.textContent = catObj ? catObj.label : currentCard.category;
     els.levelTag.textContent = currentCard.level;
+    els.stage.classList.toggle("tappable", isTapRevealMode());
 
-    const rec = progress.srs[currentCard.id];
-    if (!rec) {
-      els.srsTag.textContent = UI.srsNew || "Nytt kort";
-    } else if (rec.due <= Date.now()) {
-      els.srsTag.textContent = UI.srsDue || "Dags att repetera";
+    // Front listen button: ONLY visible when the front side shows a clean Spanish word/phrase!
+    const showFrontSpeak = isSpanishFront() && ("speechSynthesis" in window);
+    els.btnSpeakFront.classList.toggle("hidden", !showFrontSpeak);
+    els.btnSpeakFront.textContent = UI.btnSpeak || "🔊 Escuchar";
+
+    // Emoji
+    if (currentMode === "emoji" && currentCard.emoji) {
+      els.emoji.textContent = currentCard.emoji;
+      els.emoji.classList.remove("hidden");
     } else {
-      const days = Math.max(1, Math.round((rec.due - Date.now()) / DAY_MS));
-      els.srsTag.textContent = `${UI.srsNextPrefix || "Nästa: om "}${days} d`;
+      els.emoji.classList.add("hidden");
     }
 
-    if (mode === "drill" && currentCard.type === "verb") {
+    // Subprompt & front text
+    if (currentMode === "drill" && currentCard.type === "verb") {
       els.subprompt.textContent = `${currentCard.tense} · ${currentCard.infinitive}`;
       els.subprompt.classList.remove("hidden");
       els.front.textContent = currentCard.pronoun;
+    } else if (currentMode === "pair") {
+      els.subprompt.textContent = currentCard.pairLabel || "";
+      els.subprompt.classList.toggle("hidden", !currentCard.pairLabel);
+      els.front.textContent = currentCard.front;
+    } else if (isSpanishFront()) {
+      els.subprompt.classList.add("hidden");
+      els.front.textContent = currentCard.answer;
     } else {
       els.subprompt.classList.add("hidden");
       els.front.textContent = currentCard.front;
     }
 
-    els.panelHint.textContent = currentCard.hint || UI.noHint || "";
-    const exText = currentCard.example || UI.noExample || "";
+    // Tap hint only before reveal on tap-to-reveal modes
+    if (isTapRevealMode()) {
+      els.tapHint.textContent = UI.tapToReveal || "Toca la tarjeta";
+      els.tapHint.classList.remove("hidden");
+    } else {
+      els.tapHint.classList.add("hidden");
+    }
+
+    // Scaffolding panels
+    els.panelHint.textContent = currentCard.hint || "";
+    const exText = currentCard.example || "";
     els.panelExampleText.textContent = exText;
     const exSpeak = extractTargetExample(currentCard.example);
     els.btnSpeakExample.classList.toggle("hidden", !exSpeak || !("speechSynthesis" in window));
-    els.panelRule.textContent = currentCard.rule || UI.noRule || "";
+    els.panelRule.textContent = currentCard.rule || "";
 
+    els.btnHint.classList.toggle("hidden", !currentCard.hint);
+    els.btnExample.classList.toggle("hidden", !currentCard.example);
+    els.btnRule.classList.toggle("hidden", !currentCard.rule);
+
+    // Answer block content (kept hidden until revealed)
     els.answerArea.classList.add("hidden");
     els.feedbackBanner.classList.add("hidden");
     els.overrideRow.classList.add("hidden");
-    els.cardAnswer.textContent = currentCard.answer;
-    els.cardStress.textContent = currentCard.stress ? `${UI.stressPrefix || "Betoning: "}${currentCard.stress}` : "";
 
-    const { good, easy } = computeNextIntervals(currentCard.id);
-    els.lblHard.textContent = formatDays(1);
-    els.lblGood.textContent = formatDays(good);
-    els.lblEasy.textContent = formatDays(easy);
+    const backEs = getBackSpanish(currentCard);
+    els.answerEs.textContent = backEs;
+    els.btnSpeakBack.classList.toggle("hidden", !("speechSynthesis" in window));
 
-    if (mode === "flashcard") {
-      els.flipArea.classList.remove("hidden");
-      els.typeArea.classList.add("hidden");
+    if (currentCard.stress) {
+      const prefix = currentCard.type === "pair"
+        ? `Betoning på «${currentCard.answer}»: `
+        : (UI.stressPrefix || "Betoning: ");
+      els.stress.textContent = `${prefix}${currentCard.stress}`;
+      els.stress.classList.remove("hidden");
     } else {
-      els.flipArea.classList.add("hidden");
+      els.stress.classList.add("hidden");
+    }
+
+    const backSv = getBackSwedish(currentCard);
+    els.answerSv.textContent = backSv;
+    els.answerSv.classList.toggle("hidden", !backSv);
+
+    // Interactive controls per mode
+    if (currentMode === "pair") {
+      els.choicesArea.classList.remove("hidden");
+      els.typeArea.classList.add("hidden");
+      renderChoices();
+    } else if (currentMode === "type" || currentMode === "drill") {
+      els.choicesArea.classList.add("hidden");
       els.typeArea.classList.remove("hidden");
       els.answerInput.value = "";
-      // Avoid forcing the iOS software keyboard jump on touch-only screens.
       if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
         els.answerInput.focus();
       }
+    } else {
+      els.choicesArea.classList.add("hidden");
+      els.typeArea.classList.add("hidden");
     }
+  }
+
+  function renderChoices() {
+    els.choicesArea.innerHTML = "";
+    const list = Array.isArray(currentCard.choices) ? currentCard.choices : [];
+    list.forEach(choice => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "choice-btn";
+      btn.textContent = choice;
+      btn.addEventListener("click", () => handlePairChoice(choice, btn));
+      els.choicesArea.appendChild(btn);
+    });
+  }
+
+  function handlePairChoice(choice, clickedBtn) {
+    if (!currentCard || answerRevealed) return;
+    const isCorrect = normalizeText(choice, "none") === normalizeText(currentCard.answer, "none");
+
+    Array.from(els.choicesArea.querySelectorAll(".choice-btn")).forEach(b => {
+      b.disabled = true;
+      if (normalizeText(b.textContent, "none") === normalizeText(currentCard.answer, "none")) {
+        b.classList.add("picked-ok");
+      }
+    });
+    if (!isCorrect) clickedBtn.classList.add("picked-wrong");
+
+    revealAnswer();
+    showFeedback(isCorrect ? "ok" : "wrong", choice);
+    speak(getBackSpanish(currentCard));
+  }
+
+  function revealAnswer() {
+    if (!currentCard || answerRevealed) return;
+    answerRevealed = true;
+    els.stage.classList.remove("tappable");
+    els.tapHint.classList.add("hidden");
+    applyCardTheme(currentCard);
+    els.answerArea.classList.remove("hidden");
   }
 
   function normalizeText(str, stripMode) {
@@ -395,7 +547,6 @@
       .trim();
 
     if (stripMode === "accentsOnly") {
-      // Preserve distinct letters (e.g. Spanish "ñ") so missing "ñ" gives specific feedback.
       const placeholders = [];
       DISTINCT_LETTERS.forEach((ch, idx) => {
         const token = `\uE000${idx}\uE001`;
@@ -409,15 +560,32 @@
     } else if (stripMode === "all") {
       s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     }
-
     return s;
   }
 
-  function revealAnswer() {
-    answerRevealed = true;
-    els.answerArea.classList.remove("hidden");
-    els.flipArea.classList.add("hidden");
-    setSpeakUnlocked(true);
+  function showFeedback(kind, rawInput) {
+    els.feedbackBanner.classList.remove("hidden", "ok", "almost", "wrong");
+    if (kind === "ok") {
+      lastWrongInput = false;
+      els.feedbackBanner.textContent = UI.statusCorrect || "¡Correcto!";
+      els.feedbackBanner.classList.add("ok");
+      els.overrideRow.classList.add("hidden");
+    } else if (kind === "almostAccent") {
+      lastWrongInput = false;
+      els.feedbackBanner.textContent = UI.almostAccentNote || "Casi…";
+      els.feedbackBanner.classList.add("almost");
+      els.overrideRow.classList.add("hidden");
+    } else if (kind === "almostDistinct") {
+      lastWrongInput = false;
+      els.feedbackBanner.textContent = UI.almostDistinctNote || "Casi…";
+      els.feedbackBanner.classList.add("almost");
+      els.overrideRow.classList.add("hidden");
+    } else {
+      lastWrongInput = currentMode === "type" || currentMode === "drill";
+      els.feedbackBanner.textContent = `${UI.statusWrong || "Incorrecto"} · ${UI.youWrotePrefix || "Du skrev: "}«${rawInput}»`;
+      els.feedbackBanner.classList.add("wrong");
+      els.overrideRow.classList.toggle("hidden", !lastWrongInput);
+    }
   }
 
   function checkTypedAnswer() {
@@ -440,32 +608,32 @@
     }
 
     revealAnswer();
-    els.feedbackBanner.classList.remove("hidden", "ok", "almost", "wrong");
-
-    if (result === "ok") {
-      lastWrongInput = false;
-      els.feedbackBanner.textContent = UI.statusCorrect || "Rätt!";
-      els.feedbackBanner.classList.add("ok");
-      els.overrideRow.classList.add("hidden");
-      speak(currentCard.answer);
-    } else if (result === "almostAccent") {
-      lastWrongInput = false;
-      els.feedbackBanner.textContent = UI.almostAccentNote || "Nästan rätt! Det var bara accenttecknet som saknades.";
-      els.feedbackBanner.classList.add("almost");
-      els.overrideRow.classList.add("hidden");
-      speak(currentCard.answer);
-    } else if (result === "almostDistinct") {
-      lastWrongInput = false;
-      els.feedbackBanner.textContent = UI.almostDistinctNote || "Nästan rätt! Kontrollera specialtecken.";
-      els.feedbackBanner.classList.add("almost");
-      els.overrideRow.classList.add("hidden");
-      speak(currentCard.answer);
-    } else {
-      lastWrongInput = true;
-      els.feedbackBanner.textContent = `${UI.statusWrongPrefix || "Inte riktigt. Du skrev: "}«${raw}»`;
-      els.feedbackBanner.classList.add("wrong");
-      els.overrideRow.classList.remove("hidden");
+    showFeedback(result, raw);
+    if (result !== "wrong") {
+      speak(getBackSpanish(currentCard));
     }
+  }
+
+  function rateCard(known) {
+    if (!currentCard) return;
+    const id = currentCard.id;
+
+    if (known) {
+      progress.known[id] = true;
+      retryQueue = retryQueue.filter(qId => qId !== id);
+    } else {
+      delete progress.known[id];
+      if (!retryQueue.includes(id)) retryQueue.push(id);
+    }
+
+    recentIds.push(id);
+    if (recentIds.length > 2) recentIds.shift();
+
+    refreshToday();
+    progress.todayCount += 1;
+    saveProgress();
+    updateTodayPill();
+    pickNextCard();
   }
 
   function refreshVoices() {
@@ -505,86 +673,26 @@
     input.setSelectionRange(start + ch.length, start + ch.length);
   }
 
-  function encodeSync(obj) {
-    const json = JSON.stringify(obj);
-    const bytes = new TextEncoder().encode(json);
-    let binary = "";
-    for (let i = 0; i < bytes.length; i++) {
-      binary += String.fromCharCode(bytes[i]);
-    }
-    return btoa(binary);
-  }
-
-  function decodeSync(str) {
-    const binary = atob(str.trim());
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    const json = new TextDecoder().decode(bytes);
-    return JSON.parse(json);
-  }
-
-  function resetResetButton() {
-    if (resetConfirmTimer) {
-      clearTimeout(resetConfirmTimer);
-      resetConfirmTimer = null;
-    }
-    els.btnResetData.dataset.armed = "0";
-    els.btnResetData.textContent = "Nollställ";
-    els.btnResetData.classList.remove("btn-danger-confirm");
-  }
-
-  function initSelect(selectEl, items) {
-    selectEl.innerHTML = "";
-    items.forEach(item => {
-      const opt = document.createElement("option");
-      opt.value = item.id;
-      opt.textContent = item.label;
-      selectEl.appendChild(opt);
-    });
-  }
-
-  function setSyncFeedback(msg, isError) {
-    els.syncFeedback.textContent = msg;
-    els.syncFeedback.classList.toggle("error", Boolean(isError));
-  }
-
   function initUI() {
-    document.title = `${CFG.title} (${CFG.langCode})`;
+    document.title = CFG.title;
     els.badge.textContent = CFG.badge;
     els.title.textContent = CFG.title;
-    els.subtitle.textContent = CFG.subtitle;
-    els.statDueLabel.textContent = UI.dueLabel || "Att repetera nu";
+    els.stepLevelLabel.textContent = UI.menuStepLevel || "1. Nivel";
+    els.stepModeLabel.textContent = UI.menuStepMode || "2. Práctica";
+    els.footerNote.textContent = UI.footerText || "";
+
+    els.btnMenu.textContent = UI.menuBack || "← Menú";
     els.statTodayLabel.textContent = UI.todayLabel || "Idag";
-    els.statStreakLabel.textContent = UI.streakLabel || "Streak";
-    els.tabFlashcard.textContent = UI.flashcardMode || "Vändkort";
-    els.tabType.textContent = UI.typeMode || "Skrivsvar";
-    els.tabDrill.textContent = UI.drillMode || "Mini-verbdrill";
+    els.answerInput.placeholder = UI.inputPlaceholder || "Respuesta…";
+    els.btnCheck.textContent = UI.btnCheck || "Comprobar";
+    els.btnAcceptAnyway.textContent = UI.btnAcceptAnyway || "Contar como correcto";
+    els.lblAgain.textContent = UI.btnAgain || "Otra vez";
+    els.lblAgainSub.textContent = UI.btnAgainSub || "Öva igen";
+    els.lblKnow.textContent = UI.btnKnow || "¡Lo sé!";
+    els.lblKnowSub.textContent = UI.btnKnowSub || "Kan det";
     els.btnHint.textContent = UI.btnHint || "Ledtråd";
     els.btnExample.textContent = UI.btnExample || "Exempel";
     els.btnRule.textContent = UI.btnRule || "Regel";
-    els.btnSpeakExample.textContent = UI.btnSpeakExample || "🔊 Läs exempel";
-    els.answerInput.placeholder = UI.inputPlaceholder || "";
-    els.accentHint.textContent = UI.accentHint || "";
-    els.accentBar.setAttribute("aria-label", UI.accentAriaLabel || "Specialtecken");
-    els.btnShowAnswer.textContent = UI.btnShowAnswer || "Visa svar";
-    els.btnCheck.textContent = UI.btnCheck || "Kontrollera";
-    els.btnAcceptAnyway.textContent = UI.btnAcceptAnyway || "Räkna som rätt ändå";
-    els.ratePrompt.textContent = UI.ratePrompt || "Hur lätt var det?";
-    els.lblAgainTitle.textContent = UI.srsAgain || "Igen";
-    els.lblAgainSub.textContent = UI.srsAgainSub || "snart";
-    els.lblHardTitle.textContent = UI.srsHard || "Svårt";
-    els.lblGoodTitle.textContent = UI.srsGood || "Bra";
-    els.lblEasyTitle.textContent = UI.srsEasy || "Lätt";
-
-    els.footerNote.textContent = `${UI.footerText || ""} `;
-    const strongLang = document.createElement("strong");
-    strongLang.textContent = `${CFG.langLabel || CFG.langCode} (${CFG.langCode})`;
-    els.footerNote.appendChild(strongLang);
-
-    initSelect(els.filterCat, CFG.categories || []);
-    initSelect(els.filterLevel, CFG.levels || []);
 
     els.accentBar.innerHTML = "";
     (CFG.specialChars || []).forEach(ch => {
@@ -603,60 +711,37 @@
       }
     }
 
-    const canFullscreen = Boolean(
-      document.fullscreenEnabled ||
-      document.webkitFullscreenEnabled ||
-      document.documentElement.requestFullscreen ||
-      document.documentElement.webkitRequestFullscreen
-    );
-    if (!canFullscreen) {
-      els.btnFullscreen.classList.add("hidden");
-    }
+    els.btnMenu.addEventListener("click", showMenu);
 
-    document.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".tab-btn").forEach(x => {
-          x.classList.remove("active");
-          x.setAttribute("aria-selected", "false");
-        });
-        btn.classList.add("active");
-        btn.setAttribute("aria-selected", "true");
-        mode = btn.dataset.mode;
-        els.filterCat.disabled = mode === "drill";
-        pickNextCard();
-      });
+    els.btnDirToggle.addEventListener("click", () => {
+      direction = direction === "es-sv" ? "sv-es" : "es-sv";
+      updateDirButton();
+      if (currentCard) renderCard();
     });
 
-    els.filterCat.addEventListener("change", () => {
-      filterCat = els.filterCat.value;
-      pickNextCard();
+    // Tap card to reveal in Gloskort / Emoji / Meningar
+    els.stage.addEventListener("click", e => {
+      if (!isTapRevealMode() || answerRevealed || !currentCard) return;
+      if (e.target.closest("button, input, a, .info-panel, .answer-area")) return;
+      revealAnswer();
     });
 
-    els.filterLevel.addEventListener("change", () => {
-      filterLevel = els.filterLevel.value;
-      pickNextCard();
+    els.btnSpeakFront.addEventListener("click", e => {
+      e.stopPropagation();
+      if (currentCard && isSpanishFront()) speak(currentCard.answer);
     });
 
-    els.btnSpeak.addEventListener("click", () => {
-      if (currentCard && answerRevealed) speak(currentCard.answer);
+    els.btnSpeakBack.addEventListener("click", e => {
+      e.stopPropagation();
+      if (currentCard) speak(getBackSpanish(currentCard));
     });
 
-    els.btnSpeakExample.addEventListener("click", () => {
+    els.btnSpeakExample.addEventListener("click", e => {
+      e.stopPropagation();
       if (currentCard && currentCard.example) {
         speak(extractTargetExample(currentCard.example));
       }
     });
-
-    const togglePanel = (btn, panel) => {
-      const isHidden = panel.classList.toggle("hidden");
-      btn.classList.toggle("open", !isHidden);
-      btn.setAttribute("aria-expanded", String(!isHidden));
-    };
-    els.btnHint.addEventListener("click", () => togglePanel(els.btnHint, els.panelHint));
-    els.btnExample.addEventListener("click", () => togglePanel(els.btnExample, els.panelExample));
-    els.btnRule.addEventListener("click", () => togglePanel(els.btnRule, els.panelRule));
-
-    els.btnShowAnswer.addEventListener("click", revealAnswer);
 
     els.btnCheck.addEventListener("click", checkTypedAnswer);
     els.answerInput.addEventListener("keydown", e => {
@@ -665,112 +750,25 @@
 
     els.btnAcceptAnyway.addEventListener("click", () => {
       if (lastWrongInput && currentCard) {
-        els.feedbackBanner.classList.remove("wrong", "almost");
-        els.feedbackBanner.classList.add("ok");
-        els.feedbackBanner.textContent = UI.statusAccepted || "Räknat som rätt!";
-        els.overrideRow.classList.add("hidden");
-        lastWrongInput = false;
-        speak(currentCard.answer);
+        showFeedback("ok", "");
+        speak(getBackSpanish(currentCard));
       }
     });
 
-    document.querySelectorAll(".srs-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        if (!currentCard) return;
-        applySrs(currentCard.id, Number(btn.dataset.quality));
-      });
-    });
+    els.btnAgain.addEventListener("click", () => rateCard(false));
+    els.btnKnow.addEventListener("click", () => rateCard(true));
 
-    els.btnFullscreen.addEventListener("click", () => {
-      const docEl = document.documentElement;
-      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-      if (!fsEl) {
-        if (docEl.requestFullscreen) docEl.requestFullscreen().catch(() => {});
-        else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
-      } else {
-        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
-        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-      }
-    });
-
-    const closeModal = () => {
-      els.syncModal.classList.add("hidden");
-      resetResetButton();
+    const togglePanel = (btn, panel) => {
+      const isHidden = panel.classList.toggle("hidden");
+      btn.classList.toggle("open", !isHidden);
+      btn.setAttribute("aria-expanded", String(!isHidden));
     };
+    els.btnHint.addEventListener("click", e => { e.stopPropagation(); togglePanel(els.btnHint, els.panelHint); });
+    els.btnExample.addEventListener("click", e => { e.stopPropagation(); togglePanel(els.btnExample, els.panelExample); });
+    els.btnRule.addEventListener("click", e => { e.stopPropagation(); togglePanel(els.btnRule, els.panelRule); });
 
-    els.btnSync.addEventListener("click", () => {
-      setSyncFeedback("", false);
-      els.syncCode.value = "";
-      resetResetButton();
-      els.syncModal.classList.remove("hidden");
-    });
-    els.btnCloseSync.addEventListener("click", closeModal);
-    els.syncModal.addEventListener("click", e => {
-      if (e.target === els.syncModal) closeModal();
-    });
-    document.addEventListener("keydown", e => {
-      if (e.key === "Escape" && !els.syncModal.classList.contains("hidden")) {
-        closeModal();
-      }
-    });
-
-    els.btnExport.addEventListener("click", async () => {
-      const code = encodeSync(progress);
-      els.syncCode.value = code;
-      try {
-        await navigator.clipboard.writeText(code);
-        setSyncFeedback(UI.exportCopied || "Kod skapad och kopierad!", false);
-      } catch (_) {
-        els.syncCode.focus();
-        els.syncCode.select();
-        els.syncCode.setSelectionRange(0, code.length);
-        try {
-          const ok = document.execCommand("copy");
-          setSyncFeedback(
-            ok ? (UI.exportCopied || "Kod skapad och kopierad!") : (UI.exportManual || "Kod skapad – markera och kopiera."),
-            false
-          );
-        } catch (__) {
-          setSyncFeedback(UI.exportManual || "Kod skapad – markera och kopiera.", false);
-        }
-      }
-    });
-
-    els.btnImport.addEventListener("click", () => {
-      try {
-        const imported = decodeSync(els.syncCode.value);
-        if (!imported || typeof imported !== "object" || Array.isArray(imported) || !imported.srs || typeof imported.srs !== "object" || Array.isArray(imported.srs)) {
-          throw new Error("bad format");
-        }
-        progress = sanitizeProgress(imported);
-        saveProgress();
-        updateStats();
-        pickNextCard();
-        setSyncFeedback(UI.importOk || "Framsteg importerade!", false);
-      } catch (_) {
-        setSyncFeedback(UI.importError || "Ogiltig kod – kontrollera att hela strängen följde med.", true);
-      }
-    });
-
-    els.btnResetData.addEventListener("click", () => {
-      if (els.btnResetData.dataset.armed !== "1") {
-        els.btnResetData.dataset.armed = "1";
-        els.btnResetData.textContent = UI.resetConfirm || "Tryck igen för att nollställa";
-        els.btnResetData.classList.add("btn-danger-confirm");
-        resetConfirmTimer = setTimeout(resetResetButton, 4000);
-        return;
-      }
-      resetResetButton();
-      progress = defaultProgress();
-      recentIds = [];
-      saveProgress();
-      updateStats();
-      pickNextCard();
-      setSyncFeedback(UI.resetDone || "Framstegen har nollställts.", false);
-    });
-
-    updateStats();
-    pickNextCard();
+    updateTodayPill();
+    showMenu();
   }
 
   initUI();
